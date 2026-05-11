@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Music Bot</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--tg-theme-bg-color, #1a1a2e);
+      color: var(--tg-theme-text-color, #fff);
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h1 { font-size: 22px; margin-bottom: 16px; text-align: center; }
+    .search-bar {
+      display: flex; gap: 8px; margin-bottom: 20px;
+    }
+    input {
+      flex: 1; padding: 12px 16px; border-radius: 12px; border: none;
+      background: var(--tg-theme-secondary-bg-color, #16213e);
+      color: var(--tg-theme-text-color, #fff);
+      font-size: 15px; outline: none;
+    }
+    button {
+      padding: 12px 18px; border-radius: 12px; border: none;
+      background: var(--tg-theme-button-color, #6c63ff);
+      color: var(--tg-theme-button-text-color, #fff);
+      font-size: 15px; cursor: pointer;
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab {
+      flex: 1; padding: 10px; border-radius: 10px; border: none;
+      background: var(--tg-theme-secondary-bg-color, #16213e);
+      color: var(--tg-theme-hint-color, #aaa);
+      cursor: pointer; font-size: 14px;
+    }
+    .tab.active {
+      background: var(--tg-theme-button-color, #6c63ff);
+      color: #fff;
+    }
+    .result-item {
+      display: flex; align-items: center; gap: 12px;
+      padding: 14px; border-radius: 12px; margin-bottom: 10px;
+      background: var(--tg-theme-secondary-bg-color, #16213e);
+      cursor: pointer; transition: opacity .15s;
+    }
+    .result-item:active { opacity: 0.7; }
+    .icon { font-size: 24px; }
+    .info { flex: 1; overflow: hidden; }
+    .title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { font-size: 12px; color: var(--tg-theme-hint-color, #aaa); margin-top: 2px; }
+    .dl-btn {
+      padding: 8px 14px; border-radius: 8px; font-size: 13px;
+      background: var(--tg-theme-button-color, #6c63ff);
+    }
+    #status { text-align: center; color: var(--tg-theme-hint-color, #aaa); padding: 40px 0; }
+  </style>
+</head>
+<body>
+  <h1>🎵 Music Search</h1>
+
+  <div class="tabs">
+    <button class="tab active" onclick="setTab('track', this)">Трек</button>
+    <button class="tab" onclick="setTab('album', this)">Альбом</button>
+  </div>
+
+  <div class="search-bar">
+    <input id="searchInput" placeholder="Название трека или исполнитель..." />
+    <button onclick="doSearch()">🔍</button>
+  </div>
+
+  <div id="results">
+    <div id="status">Введи название и нажми поиск</div>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+    let currentTab = "track";
+
+    function setTab(tab, el) {
+      currentTab = tab;
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      el.classList.add("active");
+      document.getElementById("searchInput").placeholder =
+        tab === "track" ? "Название трека или исполнитель..." : "Название альбома...";
+    }
+
+    function formatDuration(sec) {
+      if (!sec) return "";
+      const m = Math.floor(sec / 60), s = sec % 60;
+      return `${m}:${s.toString().padStart(2, "0")}`;
+    }
+
+    async function doSearch() {
+      const query = document.getElementById("searchInput").value.trim();
+      if (!query) return;
+
+      document.getElementById("status").textContent = "⏳ Ищу...";
+      document.getElementById("results").innerHTML = '<div id="status">⏳ Ищу...</div>';
+
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&type=${currentTab}`);
+        const data = await res.json();
+        renderResults(data.results);
+      } catch {
+        // Если бэкенда нет — отправляем через WebApp
+        tg.sendData(JSON.stringify({ action: "search", query, type: currentTab }));
+        document.getElementById("results").innerHTML =
+          '<div id="status">🔍 Запрос отправлен боту...</div>';
+      }
+    }
+
+    function renderResults(results) {
+      if (!results || results.length === 0) {
+        document.getElementById("results").innerHTML = '<div id="status">❌ Ничего не найдено</div>';
+        return;
+      }
+      document.getElementById("results").innerHTML = results.map((r, i) => `
+        <div class="result-item">
+          <div class="icon">🎵</div>
+          <div class="info">
+            <div class="title">${r.title}</div>
+            <div class="sub">${formatDuration(r.duration)} ${r.channel || ""}</div>
+          </div>
+          <button class="dl-btn" onclick='download(${JSON.stringify(r)})'>⬇️</button>
+        </div>
+      `).join("");
+    }
+
+    function download(track) {
+      tg.sendData(JSON.stringify({
+        action: "download_track",
+        url: track.url,
+        title: track.title
+      }));
+      tg.showAlert(`✅ Отправил запрос на скачивание:\n${track.title}`);
+    }
+
+    document.getElementById("searchInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") doSearch();
+    });
+  </script>
+</body>
+</html>
